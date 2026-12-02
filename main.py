@@ -1,3 +1,4 @@
+
 """Առաջադրանք 1․ Ստիպիր մեքենային ինքնուրույն վարել — մեկնարկային կոդ։
 
 Աղբյուր՝ առաջադրանքի հայերեն տարբերակի PDF էջեր 8–11։
@@ -31,8 +32,11 @@ class Car:
         self.speed = 2.0        # պիքսելներ՝ մեկ կադրում
 
     def move(self, steer):
-        """steer՝ -1.0 = լրիվ ձախ, 0.0 = ուղիղ, +1.0 = լրիվ աջ։"""
-        # TODO Step 7: շրջիր մեքենան, ապա շարժիր այն առաջ՝ իր ուղղությամբ։
+        steer = max(-1.0, min(1.0, steer))
+        self.heading += steer * TURN_RATE
+        rad = math.radians(self.heading)
+        self.x += math.cos(rad) * self.speed
+        self.y += math.sin(rad) * self.speed
         pass
 
     def draw(self, screen):
@@ -111,10 +115,13 @@ def main():
                     running = False
                 elif event.key == pygame.K_a:
                     autopilot = not autopilot
+                elif event.key == pygame.K_UP:
+                    car.speed += 0.5
+                elif event.key == pygame.K_DOWN:
+                    car.speed = max(0.0, car.speed - 0.5)
                 elif event.key == pygame.K_r:
                     car = Car(*START)
                     frames_off_line = 0
-
         readings = read_sensors(car, track)                        # SENSE
         steer = brain(readings) if autopilot else keyboard_steer() # THINK
         car.move(steer)                                           # ACT
