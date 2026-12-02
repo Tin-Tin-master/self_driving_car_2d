@@ -76,10 +76,16 @@ def read_sensors(car, track):
 
 
 # ---------------- ՄՏԱԾՈՒՄ ----------------
-def brain(readings):
-    """Տվիչների ընթերցումները վերածիր -1.0-ից +1.0 ղեկավարման արժեքի։"""
-    # TODO Step 9
-    return 0.0
+def brain(readings, previous_steer):
+    left, right = readings
+
+    if left and right:
+        return 0.0
+    if left:
+        return -1.0
+    if right:
+        return 1.0
+    return previous_steer
 
 
 # ---------------- Ձեռքով վարում ----------------
@@ -130,7 +136,7 @@ def main():
                     car = Car(*START)
                     frames_off_line = 0
         readings = read_sensors(car, track)                        # SENSE
-        steer = brain(readings) if autopilot else keyboard_steer() # THINK
+        steer = brain(readings, steer) if autopilot else keyboard_steer() # THINK
         car.move(steer)                                           # ACT
 
         if not on_line(track, car.x, car.y):
