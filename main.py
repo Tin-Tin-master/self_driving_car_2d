@@ -56,16 +56,23 @@ def make_track():
 
 
 # ---------------- ՏՎՅԱԼՆԵՐԻ ՀԱՎԱՔՈՒՄ ----------------
-def sensor_points(car):
-    """Վերադարձրու մեքենայի անմիջապես առջևի (x, y) կետերի ցանկը։"""
-    # TODO Step 8
-    return []
+SENSOR_ANGLES = (-30, 30)
+SENSOR_DISTANCE = 25
 
+
+def sensor_points(car):
+    points = []
+    for angle in SENSOR_ANGLES:
+        rad = math.radians(car.heading + angle)
+        x = car.x + math.cos(rad) * SENSOR_DISTANCE
+        y = car.y + math.sin(rad) * SENSOR_DISTANCE
+        points.append((x, y))
+    return points
 
 def read_sensors(car, track):
     """Յուրաքանչյուր տվիչի համար վերադարձրու True/False՝ այն մուգ գծի՞ վրա է։"""
     # TODO Step 8
-    return []
+    return [on_line(track, x, y) for x, y in sensor_points(car)]
 
 
 # ---------------- ՄՏԱԾՈՒՄ ----------------
