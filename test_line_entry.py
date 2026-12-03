@@ -57,6 +57,12 @@ class LineEntryTests(unittest.TestCase):
     def test_perpendicular_entry_at_top_edge(self):
         self.run_laps((450, 170, -90), must_join=True)
 
+    def test_perpendicular_entry_at_left_edge(self):
+        self.run_laps((160, 300, 180), must_join=True)
+
+    def test_perpendicular_entry_at_bottom_edge(self):
+        self.run_laps((450, 430, 90), must_join=True)
+
     def test_stops_on_30th_sample_and_stays_stopped(self):
         car = Car(450, 300, 0)
         for _ in range(29):
