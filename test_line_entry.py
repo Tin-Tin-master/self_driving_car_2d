@@ -63,6 +63,33 @@ class LineEntryTests(unittest.TestCase):
     def test_perpendicular_entry_at_bottom_edge(self):
         self.run_laps((450, 430, 90), must_join=True)
 
+    def check_oblique_entry(self, angle):
+        car = Car(740, 300, angle)
+        car.speed = 2.0
+        steer = 0.0
+        for _ in range(120):
+            steer = self.advance(car, steer)
+            if on_line(self.track, car.x, car.y):
+                break
+        else:
+            self.fail(f"{angle:+}°: car did not reach the line within 120 frames")
+
+        reached_left_side = False
+        for frame in range(1, 601):
+            steer = self.advance(car, steer)
+            self.assertTrue(on_line(self.track, car.x, car.y),
+                            f"{angle:+}°: left the line {frame} frames after entry")
+            if car.x < 200:
+                reached_left_side = True
+        self.assertTrue(reached_left_side, f"{angle:+}°: never reached the left side")
+        self.assertEqual(car.line_entry.mode, "follow")
+
+    def test_positive_45_degree_entry(self):
+        self.check_oblique_entry(45)
+
+    def test_negative_45_degree_entry(self):
+        self.check_oblique_entry(-45)
+
     def test_stops_on_30th_sample_and_stays_stopped(self):
         car = Car(450, 300, 0)
         for _ in range(29):
