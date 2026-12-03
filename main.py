@@ -11,6 +11,7 @@ R = սկզբնական վիճակի վերականգնում, Esc = ելք։
 
 import math
 import pygame
+from line_entry import LineEntryController
 
 
 # ---------------- Կարգավորումներ ----------------
@@ -26,6 +27,7 @@ START = (450, 115, 0)         # x, y, ուղղություն (աստիճաննե
 
 class Car:
     def __init__(self, x, y, heading):
+        self.line_entry = LineEntryController()
         self.x = x
         self.y = y
         self.heading = heading  # 0 = աջ, 90 = ներքև. էկրանի y-ը աճում է ներքև
@@ -137,7 +139,7 @@ def main():
                     frames_off_line = 0
         readings = read_sensors(car, track)                        # SENSE
         steer = brain(readings, steer) if autopilot else keyboard_steer() # THINK
-        car.move(steer)                                           # ACT
+        steer = car.line_entry.drive(car, track, readings, steer, autopilot, on_line)  # ACT
 
         if not on_line(track, car.x, car.y):
             frames_off_line += 1
@@ -153,6 +155,9 @@ def main():
             font.render("[A] autopilot   [R] reset   [Esc] quit", True, (90, 90, 90)),
             (12, 36),
         )
+        if car.line_entry.message:
+            message = font.render(car.line_entry.message, True, (155, 45, 20))
+            screen.blit(message, (12, HEIGHT - 34))
         pygame.display.flip()
         clock.tick(FPS)
 

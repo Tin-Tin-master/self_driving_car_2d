@@ -1,0 +1,95 @@
+"""Reacquire a transverse dark strip in the 2D simulator."""
+import math
+
+
+class LineEntryController:
+    LOST_LIMIT = 30
+    LOOK_AHEAD = 45.0
+    JOIN_SPEED = 1.0
+    ALIGNED_SAMPLES = 3
+
+    def __init__(self):
+        self.mode = "follow"
+        self.lost_frames = 0
+        self.aligned_frames = 0
+        self.turn_degrees = 0.0
+
+    @property
+    def message(self):
+        if self.mode == "stopped":
+            return "LINE LOST: STOPPED - R: reset"
+        if self.mode == "approach":
+            return "JOIN: approaching line"
+        if self.mode == "turn":
+            return "JOIN: turning right"
+        return ""
+
+    def _stop(self, car):
+        self.mode = "stopped"
+        car.speed = 0.0
+        return 0.0
+
+    def _move_slowly(self, car, steer):
+        # The keyboard controls the requested speed; limit it only for this step.
+        requested_speed = car.speed
+        if requested_speed > 0:
+            car.speed = min(requested_speed, self.JOIN_SPEED)
+            try:
+                car.move(steer)
+            finally:
+                car.speed = requested_speed
+        return steer
+
+    def _ahead_on_line(self, car, track, on_line):
+        rad = math.radians(car.heading)
+        x = car.x + self.LOOK_AHEAD * math.cos(rad)
+        y = car.y + self.LOOK_AHEAD * math.sin(rad)
+        return on_line(track, x, y)
+
+    def drive(self, car, track, readings, steer, autopilot, on_line):
+        """Apply one simulation step; return the steering command actually used."""
+        if self.mode == "stopped":
+            return self._stop(car)
+        if not autopilot:
+            self.mode = "follow"
+            self.lost_frames = 0
+            car.move(steer)
+            return steer
+
+        seen = any(readings)
+        self.lost_frames = 0 if seen else self.lost_frames + 1
+        if self.lost_frames >= self.LOST_LIMIT:
+            return self._stop(car)
+
+        center = on_line(track, car.x, car.y)
+        if self.mode == "follow" and not center and seen and all(readings):
+            # Both forward probes met the strip while the car was still outside.
+            self.mode = "approach"
+
+        if self.mode == "approach":
+            if not center:
+                return self._move_slowly(car, 0.0)
+            if seen and self._ahead_on_line(car, track, on_line):
+                self.mode = "follow"
+                car.move(steer)
+                return steer
+            self.mode = "turn"
+            self.aligned_frames = 0
+            self.turn_degrees = 0.0
+
+        if self.mode == "turn":
+            ahead = self._ahead_on_line(car, track, on_line)
+            self.aligned_frames = self.aligned_frames + 1 if center and ahead and seen else 0
+            if self.aligned_frames >= self.ALIGNED_SAMPLES:
+                self.mode = "follow"
+            elif self.turn_degrees >= 180:
+                return self._stop(car)
+            else:
+                # Either direction is possible in a symmetric entry. Choose right.
+                before = car.heading
+                applied = self._move_slowly(car, 1.0)
+                self.turn_degrees += abs((car.heading - before + 180) % 360 - 180)
+                return applied
+
+        car.move(steer)
+        return steer
