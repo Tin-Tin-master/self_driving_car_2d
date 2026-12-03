@@ -159,6 +159,52 @@ class LineEntryTests(unittest.TestCase):
         self.assertEqual(car.speed, 0.0)
         print("center: stopped on autonomous sample 30")
 
+    def test_distance_to_stop_after_losing_the_line(self):
+        def blank(track, x, y):
+            return False
+
+        for speed in (0, 1, 2, 8, 12):
+            with self.subTest(speed=speed):
+                car = Car(*START)
+                car.speed = speed
+                steer = self.advance(car)
+                distance = 0.0
+                for frame in range(1, 31):
+                    previous_x, previous_y = car.x, car.y
+                    steer = car.line_entry.drive(car, self.track, [False, False], steer, True, blank)
+                    step = math.hypot(car.x - previous_x, car.y - previous_y)
+                    distance += step
+                    if frame < 30:
+                        self.assertAlmostEqual(step, min(speed, 2))
+                        self.assertEqual(car.speed, speed)
+                        self.assertNotEqual(car.line_entry.mode, "stopped")
+                    else:
+                        self.assertEqual(step, 0)
+                        self.assertEqual(car.speed, 0)
+                        self.assertEqual(car.line_entry.mode, "stopped")
+                self.assertAlmostEqual(distance, 29 * min(speed, 2))
+                print(f"speed={speed} stop_frame={frame} distance={distance:.1f}px")
+
+    def test_speed_recovers_as_the_near_sensors_find_the_line(self):
+        def all_dark(track, x, y):
+            return True
+
+        car = Car(*START)
+        car.speed = 12
+        for readings, auto, expected_step, lost_frames in (
+            ([False, False], True, 2, 1),
+            ([False, True], True, 8, 0),
+            ([True, True], True, 12, 0),
+            ([False, False], True, 2, 1),
+            ([False, False], False, 12, 0),
+        ):
+            old_x, old_y = car.x, car.y
+            steer = car.line_entry.drive(car, self.track, readings, 1.0, auto, all_dark)
+            self.assertEqual(steer, 1.0)
+            self.assertAlmostEqual(math.hypot(car.x - old_x, car.y - old_y), expected_step)
+            self.assertEqual(car.line_entry.lost_frames, lost_frames)
+            self.assertEqual(car.speed, 12)
+
     def test_good_sample_or_manual_mode_breaks_the_loss_streak(self):
         for found_line in (True, False):
             car = Car(450, 300, 0)

@@ -6,6 +6,7 @@ class LineEntryController:
     LOST_LIMIT = 30
     LOOK_AHEAD = 45.0
     JOIN_SPEED = 1.0
+    LOST_LINE_SPEED = 2.0
     CURVE_SPEED = 8.0
     ALIGNED_SAMPLES = 3
 
@@ -24,6 +25,8 @@ class LineEntryController:
             return "JOIN: approaching line"
         if self.mode == "turn":
             return "JOIN: turning right"
+        if self.lost_frames:
+            return f"LINE NOT SEEN: {self.lost_frames}/{self.LOST_LIMIT}"
         if self.curve_limited:
             return f"CURVE: {self.CURVE_SPEED:g} px/frame"
         return ""
@@ -96,6 +99,8 @@ class LineEntryController:
                 self.turn_degrees += abs((car.heading - before + 180) % 360 - 180)
                 return applied
 
+        if not seen and car.speed > self.LOST_LINE_SPEED:
+            return self._move_with_limit(car, steer, self.LOST_LINE_SPEED)
         if car.speed > self.CURVE_SPEED and (
             not both_on_line or not self._ahead_on_line(car, track, on_line)
         ):
