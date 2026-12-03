@@ -1,17 +1,16 @@
 """Seeded obstacle course. Run python3 road_demo.py --help for replay options."""
 import argparse
+from functools import lru_cache
 import math
 import secrets
 
+from road_atlas import ACCENT, FIXED, RANDOM, RoadAtlas
 from route_sim import (
-    CAR_HALF_L, CAR_HALF_W, CLEARANCE, LOOKAHEAD, ROAD_HALF, SCENARIOS,
+    CAR_HALF_L, CAR_HALF_W, CLEARANCE, LOOKAHEAD, SCENARIOS,
     Obstacle, Road, Simulation, make_road,
 )
 
-WIDTH, HEIGHT = 900, 600
-FIELD = 590
-ANCHOR = 460
-SCALE = 1.05
+WIDTH, HEIGHT = 1160, 760
 DT = 1 / 120
 SCENE_NAMES = {
     "mixed": ("Խառը խոչընդոտներ", "Mixed obstacles"),
@@ -27,17 +26,11 @@ STATES = {
     "finished": (("Հասել է ավարտին", "Finished"), "#81daee"),
     "paused": (("Դադար", "Paused"), "#c0b1fc"),
 }
-FIXED = "#f08a60"
-RANDOM = "#e9c26d"
-ACCENT = "#67dcb6"
-TEXT = "#ecf3f0"
-MUTED = "#a4b9b7"
-
-
-def sample_range(start, end, spacing=9):
-    """Include both ends, even on narrow obstacle and vehicle polygons."""
-    count = max(1, math.ceil((end - start) / spacing))
-    return [start + (end - start) * i / count for i in range(count + 1)]
+PAPER = "#f4f1e7"
+INK = "#20332e"
+MUTED = "#455e52"
+RULE = "#cbd1bf"
+LIME = "#cced78"
 
 
 def decision_label(sim, paused):
@@ -63,144 +56,169 @@ def decision_label(sim, paused):
 
 
 class View:
+    """Draw in roadbook coordinates and fit that page to the display surface."""
+
     def __init__(self, pg, screen):
         self.pg = pg
         self.screen = screen
-        font_path = None
-        for family in ("dejavusans", "freesans", "unifont", "notosansarmenian"):
-            path = pg.font.match_font(family)
-            if path and all(pg.font.Font(path, 16).metrics("ԱՃր0Nm")):
-                font_path = path
-                break
-        self.lang = 0 if font_path else 1
-        self.fonts = {size: pg.font.Font(font_path, size) for size in (14, 16, 19, 24, 30)}
+        self.atlas = RoadAtlas(pg)
+        self.overview = pg.Rect(28, 114, 1104, 228)
+        self.follow = pg.Rect(28, 397, 710, 282)
+        self.page = screen
+        self.logical_page = None
+        self.scaled_page = None
 
-    def text(self, value, x, y, size=16, color=TEXT, right=False):
+        regular = bold = None
+        self.lang = 1
+        for family in ("dejavusans", "notosansarmenian", "freesans", "unifont"):
+            candidate = pg.font.match_font(family)
+            if candidate and all(pg.font.Font(candidate, 17).metrics("ԱՃր0Nm")):
+                regular = candidate
+                bold = pg.font.match_font(family, bold=True)
+                self.lang = 0
+                break
+        self.fonts = {}
+        for size, heavy in ((15, False), (15, True), (17, False), (17, True),
+                            (20, True), (24, True), (33, True), (35, True)):
+            font = pg.font.Font((bold or regular) if heavy else regular, size)
+            if heavy and bold in (None, regular):
+                font.set_bold(True)
+            self.fonts[size, heavy] = font
+        self.text_image = lru_cache(maxsize=160)(self._text_image)
+
+    def _text_image(self, value, size, heavy, color):
+        return self.fonts[size, heavy].render(value, True, color)
+
+    def text(self, value, x, y, size=15, color=INK, heavy=False, right=False):
         if isinstance(value, tuple):
             value = value[self.lang]
-        image = self.fonts[size].render(str(value), True, color)
-        self.screen.blit(image, (x - image.get_width() if right else x, y))
+        image = self.text_image(str(value), size, heavy, color)
+        left = x - image.get_width() if right else x
+        self.page.blit(image, (left, y))
+        return image.get_width()
+
+    def header(self, sim, scenario):
+        pg, page = self.pg, self.page
+        pg.draw.rect(page, LIME, (28, 18, 49, 49), border_radius=11)
+        # A winding road with its start and finish.
+        pg.draw.lines(page, INK, False, [(40, 54), (45, 44), (56, 44), (63, 31)], 4)
+        pg.draw.circle(page, INK, (40, 54), 3)
+        pg.draw.circle(page, INK, (63, 31), 3)
+        self.text(("Երթուղու քարտեզ", "Route map"), 91, 16, 35, INK, True)
+
+        seed = str(sim.road.seed)
+        seed_width = self.text_image(seed, 17, True, INK).get_width()
+        # Very long user-supplied seeds remain legible without hiding the scenario.
+        if seed_width > 175:
+            seed = seed[:7] + "…" + seed[-8:]
+            seed_width = self.text_image(seed, 17, True, INK).get_width()
+        chip_left = WIDTH - 28 - seed_width - 24
+        pg.draw.rect(page, "#dee5d0", (chip_left, 25, seed_width + 24, 34), border_radius=7)
+        self.text(seed, chip_left + 12, 30, 17, INK, True)
+        label_width = self.text(("Քարտեզ", "Seed"), chip_left - 11, 31, 15, MUTED, right=True)
+        divider = chip_left - 27 - label_width
+        pg.draw.line(page, RULE, (divider, 30), (divider, 54))
+        self.text(SCENE_NAMES[scenario], divider - 18, 30, 17, INK, True, right=True)
+        pg.draw.line(page, RULE, (28, 81), (WIDTH - 28, 81))
+
+        # Read this overview from left to right.
+        pg.draw.circle(page, "#49755e", (34, 99), 5)
+        self.text(("Մեկնարկ", "Start"), 47, 88, 15, MUTED, True)
+        self.text(("Վերջնագիծ", "Finish"), WIDTH - 51, 88, 15, MUTED, True, right=True)
+        for row in range(2):
+            for col in range(3):
+                color = INK if (row + col) % 2 == 0 else "#cbd0ba"
+                pg.draw.rect(page, color, (WIDTH - 45 + col * 5, 94 + row * 5, 5, 5))
+
+    def telemetry(self, sim, paused):
+        pg, page = self.pg, self.page
+        left, right = 761, WIDTH - 28
+        x = left + 22
+        pg.draw.rect(page, "#192d2b", (left, 360, right - left, 347), border_radius=12)
+        self.text(("Ավտոպիլոտ", "Autopilot"), x, 378, 17, "#c1d5cb", True)
+        message, color = decision_label(sim, paused)
+        pg.draw.circle(page, color, (x + 5, 433), 5)
+        self.text(message, x + 21, 414, 24, "#f4f5e8", True)
+        pg.draw.line(page, "#3a4d48", (x, 463), (right - 22, 463))
+
+        mid = left + 194
+        self.text(("Արագություն", "Speed"), x, 482, 15, "#b8cbc3")
+        self.text(("Շրջանցված", "Passed"), mid, 482, 15, "#b8cbc3")
+        num_width = self.text(f"{sim.speed:.0f}", x, 506, 33, "#f3f5e6", True)
+        self.text(("px/վ", "px/s"), x + num_width + 6, 525, 15, "#b8cbc3")
+        num_width = self.text(sim.passed, mid, 506, 33, "#f3f5e6", True)
+        self.text(f"/ {len(sim.road.obstacles)}", mid + num_width + 8, 525, 15, "#b8cbc3")
+        pg.draw.line(page, "#3a4d48", (x, 566), (right - 22, 566))
+
+        progress = min(1, max(0, sim.s / sim.road.length))
+        self.text(("Անցած ուղի", "Distance"), x, 588, 17, "#f4f5e8", True)
+        self.text(f"{100 * progress:.0f}%", right - 22, 587, 17, LIME, True, right=True)
+        bar = pg.Rect(x, 627, right - 22 - x, 6)
+        pg.draw.rect(page, "#405551", bar, border_radius=3)
+        if progress:
+            pg.draw.rect(page, LIME, (x, bar.y, max(1, round(bar.width * progress)), 6), border_radius=3)
+        self.text(f"{sim.s:.0f}  /  {sim.road.length:.0f} px", x, 651, 17, "#c1d5cb")
+
+    def legend(self):
+        pg, page = self.pg, self.page
+        x = 29
+        items = (
+            (FIXED, ("Նախապես դրված", "Preset obstacle")),
+            (RANDOM, ("Պատահական", "Random obstacle")),
+            (ACCENT, ("Ընտրված ուղի", "Planned path")),
+        )
+        for color, label in items:
+            pg.draw.rect(page, "#374b45", (x, 695, 17, 7), border_radius=2)
+            pg.draw.rect(page, color, (x + 1, 696, 15, 5), border_radius=2)
+            width = self.text(label, x + 24, 686, 15, MUTED)
+            x += width + 52
+
+    def footer(self):
+        pg, page = self.pg, self.page
+        pg.draw.line(page, RULE, (28, 718), (WIDTH - 28, 718))
+        controls = (
+            (28, "Space", ("Դադար / շարունակել", "Pause / resume")),
+            (286, "R", ("Կրկնել քարտեզը", "Replay map")),
+            (519, "N", ("Նոր քարտեզ", "New map")),
+            (705, "Tab", ("Փոխել սցենարը", "Change scenario")),
+            (1011, "Esc", ("Ելք", "Quit")),
+        )
+        for x, key, label in controls:
+            key_width = self.text_image(key, 15, True, INK).get_width() + 16
+            pg.draw.rect(page, "#e2e2d6", (x, 727, key_width, 24), border_radius=5)
+            self.text(key, x + 8, 729, 15, INK, True)
+            self.text(label, x + key_width + 9, 729, 15, MUTED)
 
     def draw(self, sim, scenario, paused):
-        pg, screen = self.pg, self.screen
-        road = sim.road
+        width, height = self.screen.get_size()
+        if width <= 0 or height <= 0:
+            return
+        if (width, height) == (WIDTH, HEIGHT):
+            self.page = self.screen
+        else:
+            if self.logical_page is None:
+                self.logical_page = self.pg.Surface((WIDTH, HEIGHT))
+            self.page = self.logical_page
+        self.page.fill(PAPER)
+        self.header(sim, scenario)
+        self.atlas.draw_overview(self.page, self.overview, sim)
+        self.text(("Մոտիկ տեսք", "Follow view"), 28, 359, 24, INK, True)
+        sensor_range = (f"Առջևի տեսադաշտ՝ {LOOKAHEAD} px", f"Forward range: {LOOKAHEAD} px")
+        self.text(sensor_range, self.follow.right, 367, 15, MUTED, right=True)
+        self.atlas.draw_follow(self.page, self.follow, sim)
+        self.telemetry(sim, paused)
+        self.legend()
+        self.footer()
 
-        def xy(s, d):
-            return (round(FIELD / 2 + (road.center(s) + d) * SCALE),
-                    round(ANCHOR - (s - sim.s) * SCALE))
-
-        def band(color, s0, s1, left, right):
-            if s1 <= s0 or right <= left:
-                return
-            stations = sample_range(s0, s1)
-            points = [xy(s, left) for s in stations]
-            points.extend(xy(s, right) for s in reversed(stations))
-            pg.draw.polygon(screen, color, points)
-
-        screen.fill("#101b22")
-        screen.set_clip((0, 0, FIELD, HEIGHT))
-        for x in range(22, FIELD, 52):
-            pg.draw.line(screen, "#1b2b31", (x, 0), (x, HEIGHT))
-        grid_y = round(ANCHOR + sim.s * SCALE) % 52
-        for y in range(grid_y, HEIGHT, 52):
-            pg.draw.line(screen, "#1b2b31", (0, y), (FIELD, y))
-        near = max(-25, sim.s - (HEIGHT - ANCHOR + 2) / SCALE)
-        far = min(road.length + 25, sim.s + (ANCHOR + 2) / SCALE)
-        band("#43514f", near, far, -ROAD_HALF - 5, ROAD_HALF + 5)
-        band("#303b40", near, far, -ROAD_HALF, ROAD_HALF)
-        for side in (-1, 1):
-            edge = side * (ROAD_HALF - 3)
-            band("#b7c1b4", near, far, edge - 1, edge + 1)
-        for s in range(int(near // 49) * 49, math.ceil(far), 49):
-            band("#839096", max(near, s), min(far, s + 18), -0.85, 0.85)
-
-        for gate in (0, road.length):
-            if near <= gate <= far:
-                band("#e6ede6", gate - 2, gate + 2, -ROAD_HALF, ROAD_HALF)
-
-        horizon = sim.s + LOOKAHEAD
-        if horizon < road.length:
-            for d in range(-ROAD_HALF, ROAD_HALF - 7, 14):
-                pg.draw.line(screen, "#9bb1ca", xy(horizon, d), xy(horizon, d + 7))
-            hx, hy = xy(horizon, -ROAD_HALF)
-            self.text(f"{LOOKAHEAD} px", hx - 6, hy - 10, 14, "#b2c7db", True)
-
-        # Sample the planned lateral offset on the same curved chart as the road.
-        line = []
-        for (a, _), (b, _) in zip(sim.path, sim.path[1:]):
-            start, end = max(a, near, sim.s), min(b, far, horizon)
-            if end <= start:
-                continue
-            for s in sample_range(start, end):
-                line.append(xy(s, sim.planned_offset(s)))
-        if len(line) >= 2:
-            pg.draw.lines(screen, "#5eae99", False, line, 2)
-
-        for obj in road.obstacles:
-            lo, hi = max(obj.s0, near), min(obj.s1, far)
-            if hi <= lo:
-                continue
-            color = FIXED if obj.source == "fixed" else RANDOM
-            band(color, lo, hi, obj.left, obj.right)
-            # Bars stay inside the physical footprint.
-            for d in range(math.ceil(obj.left) + 4, math.floor(obj.right) - 2, 13):
-                band("#704a37", lo, min(lo + 3, hi), d, min(d + 5, obj.right))
-
-        d, s = sim.d, sim.s
-        band("#79dfc2", s - CAR_HALF_L, s + CAR_HALF_L, d - CAR_HALF_W, d + CAR_HALF_W)
-        band("#193c43", s + 3, s + 10, d - CAR_HALF_W + 2, d + CAR_HALF_W - 2)
-        band("#315552", s - 11, s - 6, d - CAR_HALF_W + 3, d + CAR_HALF_W - 3)
-        for offset in (-CAR_HALF_W + 2, CAR_HALF_W - 4):
-            band("#f8ffe8", s + CAR_HALF_L - 3, s + CAR_HALF_L, d + offset, d + offset + 2)
-        screen.set_clip(None)
-        self.sidebar(sim, scenario, paused)
-
-    def sidebar(self, sim, scenario, paused):
-        pg, screen = self.pg, self.screen
-        left, right = FIELD + 24, WIDTH - 22
-        width = right - left
-        pg.draw.rect(screen, "#18252b", (FIELD, 0, WIDTH - FIELD, HEIGHT))
-        pg.draw.line(screen, "#3b504e", (FIELD, 0), (FIELD, HEIGHT))
-        self.text(("Ավտոպիլոտ", "Autopilot"), left, 19, 30)
-        self.text(SCENE_NAMES[scenario], left, 62, 16, MUTED)
-
-        message, color = decision_label(sim, paused)
-        pg.draw.rect(screen, "#243337", (left, 100, width, 45), border_radius=6)
-        pg.draw.circle(screen, color, (left + 16, 122), 4)
-        self.text(message, left + 30, 109, 19, color)
-
-        self.text(("Արագություն", "Speed"), left, 170, 14, MUTED)
-        self.text(("Շրջանցված", "Passed"), left + 148, 170, 14, MUTED)
-        self.text(f"{sim.speed:.0f} px/s", left, 194, 24)
-        self.text(sim.passed, left + 148, 194, 24)
-
-        progress = min(1.0, max(0.0, sim.s / sim.road.length))
-        self.text(("Ճանապարհ", "Distance"), left, 246, 16)
-        self.text(f"{sim.s:.0f} / {sim.road.length:.0f} px", right, 246, 14, MUTED, True)
-        pg.draw.rect(screen, "#334549", (left, 276, width, 5))
-        if progress > 0:
-            pg.draw.rect(screen, ACCENT, (left, 276, int(progress * width), 5))
-        self.text(("Քարտեզի համար", "Map seed"), left, 300, 14, MUTED)
-        self.text(sim.road.seed, right, 299, 16, TEXT, True)
-
-        for y, color, label in (
-            (353, FIXED, ("Նախապես դրված", "Preset obstacle")),
-            (377, RANDOM, ("Պատահական", "Random obstacle")),
-            (401, ACCENT, ("Ընտրված ուղի", "Planned path")),
-        ):
-            pg.draw.rect(screen, color, (left, y + 8, 13, 4))
-            self.text(label, left + 23, y, 14, MUTED)
-        pg.draw.line(screen, "#354649", (left, 435), (right, 435))
-        for i, (key, label) in enumerate((
-            ("Space", ("Դադար / շարունակել", "Pause / resume")),
-            ("R", ("Կրկնել այս քարտեզը", "Replay this map")),
-            ("N", ("Նոր քարտեզ", "New map")),
-            ("Tab", ("Փոխել սցենարը", "Change scenario")),
-            ("Esc", ("Ելք", "Quit")),
-        )):
-            y = 450 + 26 * i
-            self.text(key, left, y, 14, ACCENT)
-            self.text(label, left + 63, y, 14)
+        if self.page is not self.screen:
+            factor = min(width / WIDTH, height / HEIGHT)
+            fit = (max(1, round(WIDTH * factor)), max(1, round(HEIGHT * factor)))
+            if self.scaled_page is None or self.scaled_page.get_size() != fit:
+                self.scaled_page = self.pg.transform.smoothscale(self.page, fit)
+            else:
+                self.pg.transform.smoothscale(self.page, fit, self.scaled_page)
+            self.screen.fill("#24342f")
+            self.screen.blit(self.scaled_page, ((width - fit[0]) // 2, (height - fit[1]) // 2))
 
 
 def run_headless(road, scenario):
@@ -231,7 +249,10 @@ def run_window(road, scenario, custom):
 
     pygame.init()
     try:
-        screen = pygame.display.set_mode((WIDTH, HEIGHT))
+        desktop_w, desktop_h = pygame.display.get_desktop_sizes()[0]
+        factor = min(1.0, desktop_w * 0.96 / WIDTH, desktop_h * 0.92 / HEIGHT)
+        initial = (max(1, int(WIDTH * factor)), max(1, int(HEIGHT * factor)))
+        screen = pygame.display.set_mode(initial, pygame.RESIZABLE)
         pygame.display.set_caption("Self-driving 2D | Road simulator")
         view = View(pygame, screen)
         clock = pygame.time.Clock()
@@ -243,6 +264,8 @@ def run_window(road, scenario, custom):
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     return 0
+                if event.type == pygame.VIDEORESIZE:
+                    view.screen = pygame.display.get_surface()
                 if event.type != pygame.KEYDOWN:
                     continue
                 if event.key == pygame.K_ESCAPE:
@@ -271,7 +294,15 @@ def run_window(road, scenario, custom):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Drive a seeded 2D obstacle course.")
+    import sys
+
+    if "--city" in sys.argv[1:]:
+        from city_demo import main as city_main
+        return city_main([arg for arg in sys.argv[1:] if arg != "--city"])
+    parser = argparse.ArgumentParser(
+        description="Drive a seeded 2D obstacle course.",
+        epilog="For an urban trip with signals, traffic and pedestrians, use --city --help.",
+    )
     parser.add_argument("--seed", type=int, help="Map number for exact replay")
     parser.add_argument("--scenario", choices=SCENARIOS, default="mixed")
     parser.add_argument("--obstacle", type=float, nargs=4, action="append", default=[],

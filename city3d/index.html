@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="hy">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#182923">
+  <title>Քաղաքային երթ · 3D</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./city.css">
+</head>
+<body>
+  <header class="mast">
+    <div class="brand">
+      <span class="route-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+      <h1><span id="city-title">Քաղաքային երթ</span> <small>3D</small></h1>
+    </div>
+    <div class="trip-picker">
+      <div class="city-seed"><span id="seed-label">Քաղաք</span><strong id="seed">—</strong></div>
+      <label class="scene-picker"><span class="sr">Սցենար</span>
+        <select id="scenario">
+          <option value="real">Իրական քարտեզ</option>
+          <option value="dynamics">Մեքենաների շարժում</option>
+          <option value="mixed">Խառը երթ</option>
+          <option value="visibility">Տեսանելիության փորձ</option>
+          <option value="traffic">Մեքենաներ</option>
+          <option value="pedestrian">Հետիոտն</option>
+          <option value="animal">Կենդանի</option>
+          <option value="collapse">Փլուզում</option>
+          <option value="clear">Ազատ երթ</option>
+        </select>
+      </label>
+      <button id="new" class="new-city" type="button" title="Նոր պատահական քաղաք (N)"><span aria-hidden="true">＋</span> <span id="new-caption">Նոր քաղաք</span></button>
+    </div>
+  </header>
+  <main>
+    <section class="stage" aria-label="Քաղաքի եռաչափ տեսք">
+      <canvas id="city-canvas" aria-label="Մեքենայի եռաչափ երթը քաղաքում"></canvas>
+      <canvas id="real-atlas" aria-label="Փողոցները, մեքենաներն ու ակտիվ երթուղին իրական քարտեզի վրա" hidden></canvas>
+      <button type="button" id="map-extent" hidden aria-pressed="false" title="Մոտեցնել ամբողջ երթուղին">Մոտեցնել երթուղին</button>
+      <div class="mode-switch" aria-label="Դիտանկյուն">
+        <button type="button" data-view="chase" aria-pressed="true" title="Հետևել մեքենային (V)">Հետևից</button>
+        <button type="button" data-view="overview" aria-pressed="false" title="Տեսնել ամբողջ քաղաքը (V)"><span id="overview-name">Վերևից</span></button>
+      </div>
+      <div id="weather-switch" class="weather-switch" role="group" aria-label="Փորձի եղանակը" hidden>
+        <button type="button" data-weather="clear" aria-pressed="false">Պարզ</button>
+        <button type="button" data-weather="fog" aria-pressed="false">Մառախուղ</button>
+      </div>
+      <div class="instruments">
+        <div id="street-info" class="street-info" hidden><span>Ընթացիկ փողոց</span><strong id="current-street">—</strong></div>
+        <div class="state" id="state-box"><span class="signal" aria-hidden="true"></span><span id="state">Բեռնում…</span></div>
+        <div class="readings">
+          <div><span class="caption">Արագություն</span><p><b id="speed">0</b> <small id="speed-unit">կմ/ժ</small></p></div>
+          <div><span class="caption">Մնաց մինչև B</span><p><b id="remaining">—</b> <small id="distance-unit">մ</small></p></div>
+        </div>
+        <p id="perception" class="perception" hidden></p>
+      </div>
+      <aside class="map-card">
+        <div class="map-head"><span>Երթուղին</span><span class="pins"><i>A</i><em>→</em><i>B</i></span></div>
+        <canvas id="minimap" aria-label="Ամբողջ քաղաքի քարտեզ՝ մեկնարկից մինչև նպատակակետ"></canvas>
+      </aside>
+      <div id="map-attribution" class="map-attribution" hidden><a id="map-source" target="_blank" rel="noopener noreferrer"></a> <a id="map-license" target="_blank" rel="noopener noreferrer" hidden></a></div>
+      <div id="message" class="message" role="status">Քաղաքը բեռնվում է…</div>
+    </section>
+    <div id="incident-strip" class="incident-strip" hidden>
+      <span class="sim-traffic">Մոդելավորված երթևեկություն</span>
+      <label class="closure-choice"><span class="sr">Ճանապարհի փակման սցենար</span>
+        <select id="closure-choice" aria-label="Ճանապարհի փակման սցենար">
+          <option value="detour">Փակում և շրջանցում</option>
+          <option value="no_route">Դեպի B անցում չկա</option>
+          <option value="none">Փողոցները բաց են</option>
+        </select>
+      </label>
+      <div class="incident-jumps" role="group" aria-label="Դիտել ճանապարհային դեպքը">
+        <button type="button" data-incident="pedestrian"><span aria-hidden="true"></span>Հետիոտն</button>
+        <button type="button" data-incident="animal"><span aria-hidden="true"></span>Կենդանի</button>
+        <button type="button" data-incident="closure"><span aria-hidden="true"></span>Փակ փողոց</button>
+      </div>
+    </div>
+    <section class="transport" aria-label="Երթի կառավարում">
+      <button id="play" class="play" type="button" aria-label="Դադար" title="Դադար / շարունակել (Space)"><span class="play-glyph" aria-hidden="true"></span></button>
+      <button id="replay" class="replay" type="button" title="Կրկնել այս երթը (R)"><span aria-hidden="true">↺</span><span class="replay-label">Կրկնել</span></button>
+      <div class="timeline">
+        <div class="timeline-title"><span id="event">Երթի մեկնարկ</span><span class="times"><b id="clock">00:00</b> / <span id="end-clock">00:00</span></span></div>
+        <input id="seek" type="range" min="0" max="1" step="0.01" value="0" aria-label="Երթի ժամանակը">
+      </div>
+      <div class="rates" aria-label="Ցուցադրման արագություն">
+        <span class="rate-caption">Տեմպ</span><button data-rate="1" type="button" aria-pressed="true">1×</button><button data-rate="2" type="button" aria-pressed="false">2×</button><button data-rate="4" type="button" aria-pressed="false">4×</button>
+      </div>
+    </section>
+    <section id="dynamics-panel" class="dynamics-panel" aria-labelledby="dynamics-title" hidden>
+      <div class="experiment-head">
+        <h2 id="dynamics-title">Մեքենայի շարժումը</h2>
+        <div class="event-jumps" role="group" aria-label="Անցնել երթի պահին">
+          <button type="button" data-drive-jump="turn">Դիտել շրջադարձը</button>
+          <button type="button" data-drive-jump="brake">Դիտել արգելակումը</button>
+        </div>
+      </div>
+      <dl class="drive-readings">
+        <div><dt>Երկայնական արագացում</dt><dd><b id="longitudinal">—</b> <small>մ/վ²</small></dd></div>
+        <div><dt>Կողային արագացում</dt><dd><b id="lateral">—</b> <small>մ/վ²</small></dd></div>
+        <div><dt>Առջևի անիվների անկյուն</dt><dd><b id="steering">—</b> <small id="turn-side"></small></dd></div>
+        <div><dt>Դիմացի մեքենայի արագություն</dt><dd><b id="lead-speed">—</b> <small>կմ/ժ</small></dd></div>
+        <div><dt>Դիմացի մեքենայի հետ բացը</dt><dd><b id="lead-gap">—</b> <small>մ</small></dd></div>
+        <div><dt title="Բամպերների միջև եղած հեռավորությունը բաժանած քո մեքենայի արագությանը">Ժամանակային միջակայք</dt><dd><b id="headway">—</b> <small>վ</small></dd></div>
+      </dl>
+    </section>
+    <section id="experiment" class="experiment" aria-labelledby="experiment-title" hidden>
+      <div class="experiment-head">
+        <h2 id="experiment-title">Երկու երթերի արդյունքները</h2>
+        <div class="event-jumps" role="group" aria-label="Անցնել ընտրված երթի պահին">
+          <button type="button" data-jump="detectedAt">Դիտել հայտնաբերումը</button>
+          <button type="button" data-jump="stoppedAt">Դիտել կանգը</button>
+        </div>
+      </div>
+      <table id="comparison-table" aria-labelledby="experiment-title"></table>
+    </section>
+  </main>
+  <script type="module" src="./player.js"></script>
+</body>
+</html>
