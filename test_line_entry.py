@@ -57,6 +57,43 @@ class LineEntryTests(unittest.TestCase):
     def test_original_start(self):
         self.run_laps(START, must_join=False)
 
+    def drive_across_gap(self, width):
+        gap_left = 490
+        gap_end = gap_left + width
+        self.track = type(self).track.copy()
+        self.track.fill((255, 255, 255), (gap_left, 60, width, 140))
+        car = Car(*START)
+        car.speed = 8
+        steer = 0.0
+        max_lost = 0
+
+        for _ in range(180):
+            steer = self.advance(car, steer)
+            guard = car.line_entry
+            max_lost = max(max_lost, guard.lost_frames)
+            if guard.mode == "stopped":
+                self.assertEqual(car.speed, 0)
+                self.assertLess(car.x, gap_end)
+                return "stopped", max_lost
+            if car.x >= gap_end + 25 and guard.mode == "follow":
+                if on_line(self.track, car.x, car.y) and any(read_sensors(car, self.track)):
+                    return "rejoined", max_lost
+        self.fail(f"gap={width}px: no stop or confirmed rejoin within 180 frames")
+
+    def test_rejoins_after_short_track_gaps(self):
+        for width in (20, 40, 60):
+            with self.subTest(width=width):
+                result, max_lost = self.drive_across_gap(width)
+                print(f"gap={width}px result={result} max_lost={max_lost}")
+                self.assertEqual(result, "rejoined")
+                self.assertGreater(max_lost, 0)
+                self.assertLess(max_lost, 30)
+
+    def test_stops_at_long_track_gap(self):
+        result, max_lost = self.drive_across_gap(80)
+        print(f"gap=80px result={result} max_lost={max_lost}")
+        self.assertEqual((result, max_lost), ("stopped", 30))
+
     def test_fast_laps_with_curve_slowdown(self):
         for speed in (10, 12):
             with self.subTest(speed=speed):
