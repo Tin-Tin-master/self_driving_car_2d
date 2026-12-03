@@ -179,10 +179,37 @@ class RoadTests(unittest.TestCase):
                     if scenario == "pass":
                         self.assertEqual(sim.status, "finished")
                         self.assertEqual(sim.passed, len(road.obstacles))
-                    elif scenario in ("blocked", "mixed"):
+                    elif scenario == "blocked":
                         self.assertEqual(sim.status, "stopped")
-                        if scenario == "mixed":
-                            self.assertGreaterEqual(sim.passed, 1)
+                    elif scenario == "mixed":
+                        self.assertGreaterEqual(sim.passed, 1)
+
+    def test_mixed_roads_can_finish_or_stop_at_different_points(self):
+        finishes = 0
+        stops_before_other_obstacles = set()
+        stops_at_last_obstacle = set()
+        for seed in range(32):
+            with self.subTest(seed=seed):
+                road = make_road(seed, "mixed")
+                sim = self.drive(road)
+                walls = [o for o in road.obstacles if o.left == -ROAD_HALF and o.right == ROAD_HALF]
+                if not walls:
+                    self.assertEqual((sim.status, sim.passed), ("finished", len(road.obstacles)))
+                    finishes += 1
+                    continue
+                self.assertEqual(len(walls), 1)
+                wall = walls[0]
+                self.assertEqual(wall.source, "random")
+                self.assertEqual(sim.status, "stopped")
+                self.assertAlmostEqual(sim.s + CAR_HALF_L + CLEARANCE, wall.s0)
+                self.assertGreaterEqual(sim.passed, 2)
+                if any(o.s0 > wall.s0 for o in road.obstacles):
+                    stops_before_other_obstacles.add(wall.s0)
+                else:
+                    stops_at_last_obstacle.add(wall.s0)
+        self.assertGreater(finishes, 0)
+        self.assertGreater(len(stops_before_other_obstacles), 1)
+        self.assertTrue(stops_at_last_obstacle)
 
 
 if __name__ == "__main__":

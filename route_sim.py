@@ -99,9 +99,12 @@ def make_road(seed, scenario="mixed"):
                 half_gap = rng.randint(20, 35)
                 spans = [(-100, middle - half_gap), (middle + half_gap, 100)]
             obstacles.extend(Obstacle(s0, s1, l, r, "random") for l, r in spans)
-    if scenario in ("mixed", "blocked"):
-        s0 = 1950 if scenario == "mixed" else 760
-        obstacles.append(Obstacle(s0, s0 + 45, -100, 100))
+        if scenario == "mixed" and rng.randrange(3) == 0:
+            # Each station leaves a clear stretch before the next group.
+            wall_start = rng.choice(stations) + rng.randint(150, 200)
+            obstacles.append(Obstacle(wall_start, wall_start + 45, -ROAD_HALF, ROAD_HALF, "random"))
+    if scenario == "blocked":
+        obstacles.append(Obstacle(760, 805, -ROAD_HALF, ROAD_HALF))
     return Road(seed, length, tuple(obstacles))
 
 
