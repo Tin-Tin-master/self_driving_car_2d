@@ -94,11 +94,11 @@ class LineEntryTests(unittest.TestCase):
     def test_perpendicular_entry_at_bottom_edge(self):
         self.run_laps((450, 430, 90), must_join=True)
 
-    def check_oblique_entry(self, angle):
+    def check_oblique_entry(self, angle, speed=2.0):
         car = Car(740, 300, angle)
-        car.speed = 2.0
+        car.speed = speed
         steer = 0.0
-        for _ in range(120):
+        for entry in range(1, 121):
             steer = self.advance(car, steer)
             if on_line(self.track, car.x, car.y):
                 break
@@ -114,12 +114,35 @@ class LineEntryTests(unittest.TestCase):
                 reached_left_side = True
         self.assertTrue(reached_left_side, f"{angle:+}°: never reached the left side")
         self.assertEqual(car.line_entry.mode, "follow")
+        self.assertEqual(car.speed, speed)
+        print(f"{angle:+}°: speed={speed:g} entry={entry} off_line=0/600")
 
     def test_positive_45_degree_entry(self):
         self.check_oblique_entry(45)
 
     def test_negative_45_degree_entry(self):
         self.check_oblique_entry(-45)
+
+    def test_fast_oblique_entries(self):
+        for angle in (45, -45):
+            with self.subTest(angle=angle):
+                self.check_oblique_entry(angle, speed=12)
+
+    def test_partial_near_reading_limits_speed_even_with_dark_lookahead(self):
+        car = Car(*START)
+        car.speed = 12
+
+        def all_dark(track, x, y):
+            return True
+
+        # Start with the handoff from approach to follow on the dark strip.
+        car.line_entry.mode = "approach"
+        for readings, expected in (([False, True], 8), ([True, False], 8), ([True, True], 12)):
+            old_x, old_y = car.x, car.y
+            car.line_entry.drive(car, self.track, readings, 0.0, True, all_dark)
+            self.assertEqual(car.line_entry.mode, "follow")
+            self.assertAlmostEqual(math.hypot(car.x - old_x, car.y - old_y), expected)
+            self.assertEqual(car.speed, 12)
 
     def test_stops_on_30th_sample_and_stays_stopped(self):
         car = Car(450, 300, 0)

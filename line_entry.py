@@ -62,12 +62,13 @@ class LineEntryController:
             return steer
 
         seen = any(readings)
+        both_on_line = seen and all(readings)
         self.lost_frames = 0 if seen else self.lost_frames + 1
         if self.lost_frames >= self.LOST_LIMIT:
             return self._stop(car)
 
         center = on_line(track, car.x, car.y)
-        if self.mode == "follow" and not center and seen and all(readings):
+        if self.mode == "follow" and not center and both_on_line:
             # Both forward probes met the strip while the car was still outside.
             self.mode = "approach"
 
@@ -76,11 +77,10 @@ class LineEntryController:
                 return self._move_with_limit(car, 0.0, self.JOIN_SPEED)
             if seen and self._ahead_on_line(car, track, on_line):
                 self.mode = "follow"
-                car.move(steer)
-                return steer
-            self.mode = "turn"
-            self.aligned_frames = 0
-            self.turn_degrees = 0.0
+            else:
+                self.mode = "turn"
+                self.aligned_frames = 0
+                self.turn_degrees = 0.0
 
         if self.mode == "turn":
             ahead = self._ahead_on_line(car, track, on_line)
@@ -96,7 +96,9 @@ class LineEntryController:
                 self.turn_degrees += abs((car.heading - before + 180) % 360 - 180)
                 return applied
 
-        if car.speed > self.CURVE_SPEED and not self._ahead_on_line(car, track, on_line):
+        if car.speed > self.CURVE_SPEED and (
+            not both_on_line or not self._ahead_on_line(car, track, on_line)
+        ):
             self.curve_limited = True
             return self._move_with_limit(car, steer, self.CURVE_SPEED)
         car.move(steer)
