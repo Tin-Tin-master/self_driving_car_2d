@@ -71,10 +71,20 @@ def sensor_points(car):
         points.append((x, y))
     return points
 
+PROBE_OFFSETS = ((-8, 0), (8, 0), (0, -8), (0, 8))
+
+
+def probe_sees_line(track, x, y):
+    """Տվիչի կենտրոնը և գոնե մեկ հարևան կետ պետք է մուգ լինեն։"""
+    return on_line(track, x, y) and any(
+        on_line(track, x + dx, y + dy) for dx, dy in PROBE_OFFSETS
+    )
+
+
 def read_sensors(car, track):
     """Յուրաքանչյուր տվիչի համար վերադարձրու True/False՝ այն մուգ գծի՞ վրա է։"""
     # TODO Step 8
-    return [on_line(track, x, y) for x, y in sensor_points(car)]
+    return [probe_sees_line(track, x, y) for x, y in sensor_points(car)]
 
 
 # ---------------- ՄՏԱԾՈՒՄ ----------------

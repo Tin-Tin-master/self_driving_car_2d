@@ -2,7 +2,7 @@
 import math
 import unittest
 
-from main import START, Car, brain, make_track, on_line, read_sensors
+from main import START, Car, brain, make_track, on_line, read_sensors, sensor_points
 
 
 class LineEntryTests(unittest.TestCase):
@@ -14,6 +14,32 @@ class LineEntryTests(unittest.TestCase):
         readings = read_sensors(car, self.track)
         steer = brain(readings, previous)
         return car.line_entry.drive(car, self.track, readings, steer, True, on_line)
+
+    def test_isolated_spot_does_not_override_the_other_probe_on_the_track(self):
+        for y, spot_probe, expected in ((100, 0, [False, True]), (130, 1, [True, False])):
+            with self.subTest(spot_probe=spot_probe):
+                track = self.track.copy()
+                car = Car(450, y, 0)
+                self.assertEqual(read_sensors(car, track), expected)
+                points = sensor_points(car)
+                x, y_pixel = map(int, points[spot_probe])
+                stripe_color = track.get_at(tuple(map(int, points[1 - spot_probe])))
+                track.fill(stripe_color, (x - 3, y_pixel - 3, 7, 7))
+                self.assertTrue(on_line(track, x, y_pixel))
+                self.assertEqual(read_sensors(car, track), expected)
+
+    def test_sensor_requires_dark_center_and_accepts_one_axial_neighbor(self):
+        car = Car(450, 300, 0)
+        x, y = map(int, sensor_points(car)[0])
+        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            with self.subTest(dx=dx, dy=dy):
+                track = self.track.copy()
+                # A short strip extends in one direction, leaving the center clear.
+                for step in range(1, 9):
+                    track.set_at((x + step * dx, y + step * dy), (40, 40, 40))
+                self.assertEqual(read_sensors(car, track), [False, False])
+                track.set_at((x, y), (40, 40, 40))
+                self.assertEqual(read_sensors(car, track), [True, False])
 
     def run_laps(self, start, must_join, speed=2.0):
         car = Car(*start)
