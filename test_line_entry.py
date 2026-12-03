@@ -1,4 +1,5 @@
-"""Headless regression tests for the project's oval, nominal speed 2 px/frame."""
+"""Headless regression tests for the project's oval."""
+import math
 import unittest
 
 from main import START, Car, brain, make_track, on_line, read_sensors
@@ -14,17 +15,20 @@ class LineEntryTests(unittest.TestCase):
         steer = brain(readings, previous)
         return car.line_entry.drive(car, self.track, readings, steer, True, on_line)
 
-    def run_laps(self, start, must_join):
+    def run_laps(self, start, must_join, speed=2.0):
         car = Car(*start)
-        car.speed = 2.0
+        car.speed = speed
+        slowest, fastest = math.inf, 0.0
         previous = 0.0
         laps = gate = off_line = 0
         tracking = not must_join
         crossed_start = not must_join
         entered_turn = False
         for frame in range(1, 6501):
-            old_x = car.x
+            old_x, old_y = car.x, car.y
             previous = self.advance(car, previous)
+            step = math.hypot(car.x - old_x, car.y - old_y)
+            slowest, fastest = min(slowest, step), max(fastest, step)
             mode = car.line_entry.mode
             self.assertNotEqual(mode, "stopped", (start, frame))
             entered_turn |= mode == "turn"
@@ -46,10 +50,37 @@ class LineEntryTests(unittest.TestCase):
                     if laps == 3:
                         break
         self.assertEqual((entered_turn, laps, off_line), (must_join, 3, 0), start)
-        print(f"{start}: laps={laps} tracking_off_line={off_line} frames={frame}")
+        self.assertEqual(car.speed, speed)
+        print(f"{start}: speed={speed:g} laps={laps} tracking_off_line={off_line} frames={frame}")
+        return slowest, fastest
 
     def test_original_start(self):
         self.run_laps(START, must_join=False)
+
+    def test_fast_laps_with_curve_slowdown(self):
+        for speed in (10, 12):
+            with self.subTest(speed=speed):
+                slowest, fastest = self.run_laps(START, must_join=False, speed=speed)
+                self.assertAlmostEqual(slowest, 8.0)
+                self.assertAlmostEqual(fastest, speed)
+
+    def test_requested_speed_returns_and_manual_speed_is_unrestricted(self):
+        car = Car(*START)
+        car.speed = 12
+
+        def center_only(track, x, y):
+            return (x, y) == (car.x, car.y)
+
+        def all_dark(track, x, y):
+            return True
+
+        for auto, sample, expected in ((True, center_only, 8), (True, all_dark, 12),
+                                       (True, center_only, 8), (False, center_only, 12)):
+            old_x, old_y = car.x, car.y
+            car.line_entry.drive(car, self.track, [True, True], 0.0, auto, sample)
+            self.assertAlmostEqual(math.hypot(car.x - old_x, car.y - old_y), expected)
+            self.assertEqual(car.speed, 12)
+            self.assertEqual(car.line_entry.curve_limited, expected == 8)
 
     def test_perpendicular_entry_at_right_edge(self):
         self.run_laps((740, 300, 0), must_join=True)

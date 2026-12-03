@@ -1,4 +1,4 @@
-"""Reacquire a transverse dark strip in the 2D simulator."""
+"""Reacquire the track and regulate autonomous driving speed in the 2D simulator."""
 import math
 
 
@@ -6,6 +6,7 @@ class LineEntryController:
     LOST_LIMIT = 30
     LOOK_AHEAD = 45.0
     JOIN_SPEED = 1.0
+    CURVE_SPEED = 8.0
     ALIGNED_SAMPLES = 3
 
     def __init__(self):
@@ -13,6 +14,7 @@ class LineEntryController:
         self.lost_frames = 0
         self.aligned_frames = 0
         self.turn_degrees = 0.0
+        self.curve_limited = False
 
     @property
     def message(self):
@@ -22,6 +24,8 @@ class LineEntryController:
             return "JOIN: approaching line"
         if self.mode == "turn":
             return "JOIN: turning right"
+        if self.curve_limited:
+            return f"CURVE: {self.CURVE_SPEED:g} px/frame"
         return ""
 
     def _stop(self, car):
@@ -29,11 +33,11 @@ class LineEntryController:
         car.speed = 0.0
         return 0.0
 
-    def _move_slowly(self, car, steer):
+    def _move_with_limit(self, car, steer, limit):
         # The keyboard controls the requested speed; limit it only for this step.
         requested_speed = car.speed
         if requested_speed > 0:
-            car.speed = min(requested_speed, self.JOIN_SPEED)
+            car.speed = min(requested_speed, limit)
             try:
                 car.move(steer)
             finally:
@@ -48,6 +52,7 @@ class LineEntryController:
 
     def drive(self, car, track, readings, steer, autopilot, on_line):
         """Apply one simulation step; return the steering command actually used."""
+        self.curve_limited = False
         if self.mode == "stopped":
             return self._stop(car)
         if not autopilot:
@@ -68,7 +73,7 @@ class LineEntryController:
 
         if self.mode == "approach":
             if not center:
-                return self._move_slowly(car, 0.0)
+                return self._move_with_limit(car, 0.0, self.JOIN_SPEED)
             if seen and self._ahead_on_line(car, track, on_line):
                 self.mode = "follow"
                 car.move(steer)
@@ -87,9 +92,12 @@ class LineEntryController:
             else:
                 # Either direction is possible in a symmetric entry. Choose right.
                 before = car.heading
-                applied = self._move_slowly(car, 1.0)
+                applied = self._move_with_limit(car, 1.0, self.JOIN_SPEED)
                 self.turn_degrees += abs((car.heading - before + 180) % 360 - 180)
                 return applied
 
+        if car.speed > self.CURVE_SPEED and not self._ahead_on_line(car, track, on_line):
+            self.curve_limited = True
+            return self._move_with_limit(car, steer, self.CURVE_SPEED)
         car.move(steer)
         return steer
