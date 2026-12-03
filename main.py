@@ -76,24 +76,40 @@ PIXEL_NEIGHBORS = ((-1, 0), (1, 0), (0, -1), (0, 1))
 LINE_SPAN = 32
 
 
-def has_long_run(track, x, y, dx, dy):
-    """Արագ ստուգում՝ մեկ ուղիղ շարքով միացած առնվազն LINE_SPAN պիքսել։"""
-    span = 1
-    for sign in (-1, 1):
-        px, py = x, y
-        while span < LINE_SPAN:
-            px += sign * dx
-            py += sign * dy
-            if not on_line(track, px, py):
-                break
-            span += 1
-    return span == LINE_SPAN
+def dark_run_offsets(track, x, y, dx, dy):
+    """Գտիր տվիչի կետով անցնող մուգ շարքի երկու ծայրերը։"""
+    low = high = 0
+    while on_line(track, x + (low - 1) * dx, y + (low - 1) * dy):
+        low -= 1
+    while on_line(track, x + (high + 1) * dx, y + (high + 1) * dy):
+        high += 1
+    return low, high
+
+
+def is_isolated_solid_square(track, left, top, size):
+    right = left + size - 1
+    bottom = top + size - 1
+    if not all(on_line(track, x, y) for x in (left, right) for y in (top, bottom)):
+        return False
+    # Մեկ մուգ հարևանն էլ բավական է, որ քառակուսին միացած լինի գծին։
+    for x in range(left, right + 1):
+        if on_line(track, x, top - 1) or on_line(track, x, bottom + 1):
+            return False
+    for y in range(top, bottom + 1):
+        if on_line(track, left - 1, y) or on_line(track, right + 1, y):
+            return False
+    return all(on_line(track, x, y)
+               for y in range(top, bottom + 1)
+               for x in range(left, right + 1))
 
 
 def has_line_shape(track, x, y):
     """Չափիր հարակից մուգ պիքսելների խմբի լայնությունն ու բարձրությունը։"""
-    if has_long_run(track, x, y, 1, 0) or has_long_run(track, x, y, 0, 1):
-        return True
+    x0, x1 = dark_run_offsets(track, x, y, 1, 0)
+    y0, y1 = dark_run_offsets(track, x, y, 0, 1)
+    width, height = x1 - x0 + 1, y1 - y0 + 1
+    if max(width, height) >= LINE_SPAN:
+        return width != height or not is_isolated_solid_square(track, x + x0, y + y0, width)
 
     left = right = x
     top = bottom = y

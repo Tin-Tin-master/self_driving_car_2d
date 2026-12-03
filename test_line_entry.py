@@ -45,17 +45,34 @@ class LineEntryTests(unittest.TestCase):
         for index in (0, 1):
             car = Car(450, 300, 0)
             x, y = map(int, sensor_points(car)[index])
-            track = self.track.copy()
-            track.fill((255, 255, 255))
-            track.fill((40, 40, 40), (x - 10, y - 10, 21, 21))
-            for dx in (-10, 0, 10):
-                for dy in (-10, 0, 10):
-                    car.x, car.y = 450 + dx, 300 + dy
-                    self.assertTrue(on_line(track, *sensor_points(car)[index]))
-                    self.assertEqual(read_sensors(car, track), [False, False], (index, dx, dy))
+            for size in (21, 31, 32, 33, 97):
+                low = -(size // 2)
+                high = low + size - 1
+                track = self.track.copy()
+                track.fill((255, 255, 255))
+                track.fill((40, 40, 40), (x + low, y + low, size, size))
+                for dx in (low, 0, high):
+                    for dy in (low, 0, high):
+                        with self.subTest(probe=index, size=size, dx=dx, dy=dy):
+                            car.x, car.y = 450 + dx, 300 + dy
+                            self.assertTrue(on_line(track, *sensor_points(car)[index]))
+                            self.assertEqual(read_sensors(car, track), [False, False])
+
+    def test_hollow_square_track_and_attached_line_stay_visible(self):
+        car = Car(450, 300, 0)
+        x, y = map(int, sensor_points(car)[0])
+        track = self.track.copy()
+        track.fill((255, 255, 255))
+        track.fill((40, 40, 40), (x, y, 33, 33))
+        track.fill((255, 255, 255), (x + 2, y + 2, 29, 29))
+        self.assertTrue(read_sensors(car, track)[0])
+
+        track.fill((40, 40, 40), (x, y, 33, 33))
+        track.fill((40, 40, 40), (x + 33, y + 16, 40, 1))
+        self.assertTrue(read_sensors(car, track)[0])
 
     def test_moving_past_isolated_spots_does_not_delay_line_loss_stop(self):
-        for size in (0, 7, 21):
+        for size in (0, 7, 21, 31, 32, 33):
             with self.subTest(size=size):
                 self.track = type(self).track.copy()
                 self.track.fill((255, 255, 255))
