@@ -41,6 +41,46 @@ class LineEntryTests(unittest.TestCase):
                 track.set_at((x, y), (40, 40, 40))
                 self.assertEqual(read_sensors(car, track), [True, False])
 
+    def test_square_spot_is_rejected_at_its_center_edges_and_corners(self):
+        for index in (0, 1):
+            car = Car(450, 300, 0)
+            x, y = map(int, sensor_points(car)[index])
+            track = self.track.copy()
+            track.fill((255, 255, 255))
+            track.fill((40, 40, 40), (x - 10, y - 10, 21, 21))
+            for dx in (-10, 0, 10):
+                for dy in (-10, 0, 10):
+                    car.x, car.y = 450 + dx, 300 + dy
+                    self.assertTrue(on_line(track, *sensor_points(car)[index]))
+                    self.assertEqual(read_sensors(car, track), [False, False], (index, dx, dy))
+
+    def test_moving_past_isolated_spots_does_not_delay_line_loss_stop(self):
+        for size in (0, 7, 21):
+            with self.subTest(size=size):
+                self.track = type(self).track.copy()
+                self.track.fill((255, 255, 255))
+                car = Car(450, 300, 0)
+                car.speed = 8
+                x, y = map(int, sensor_points(car)[0])
+                if size:
+                    rect = (x + 20 - size // 2, y - size // 2, size, size)
+                    self.track.fill((40, 40, 40), rect)
+
+                steer = distance = 0.0
+                detections = 0
+                for frame in range(1, 91):
+                    detections += any(read_sensors(car, self.track))
+                    old_x, old_y = car.x, car.y
+                    steer = self.advance(car, steer)
+                    distance += math.hypot(car.x - old_x, car.y - old_y)
+                    if car.line_entry.mode == "stopped":
+                        break
+                else:
+                    self.fail(f"spot={size}: no stop within 90 frames")
+                print(f"spot={size} detections={detections} stop={frame} distance={distance:.1f}px")
+                self.assertEqual((detections, frame), (0, 30))
+                self.assertAlmostEqual(distance, 58.0)
+
     def run_laps(self, start, must_join, speed=2.0):
         car = Car(*start)
         car.speed = speed

@@ -72,13 +72,59 @@ def sensor_points(car):
     return points
 
 PROBE_OFFSETS = ((-8, 0), (8, 0), (0, -8), (0, 8))
+PIXEL_NEIGHBORS = ((-1, 0), (1, 0), (0, -1), (0, 1))
+LINE_SPAN = 32
+
+
+def has_long_run(track, x, y, dx, dy):
+    """Արագ ստուգում՝ մեկ ուղիղ շարքով միացած առնվազն LINE_SPAN պիքսել։"""
+    span = 1
+    for sign in (-1, 1):
+        px, py = x, y
+        while span < LINE_SPAN:
+            px += sign * dx
+            py += sign * dy
+            if not on_line(track, px, py):
+                break
+            span += 1
+    return span == LINE_SPAN
+
+
+def has_line_shape(track, x, y):
+    """Չափիր հարակից մուգ պիքսելների խմբի լայնությունն ու բարձրությունը։"""
+    if has_long_run(track, x, y, 1, 0) or has_long_run(track, x, y, 0, 1):
+        return True
+
+    left = right = x
+    top = bottom = y
+    pending = [(x, y)]
+    visited = {(x, y)}
+
+    while pending:
+        px, py = pending.pop()
+        left, right = min(left, px), max(right, px)
+        top, bottom = min(top, py), max(bottom, py)
+        width, height = right - left + 1, bottom - top + 1
+        if max(width, height) >= LINE_SPAN:
+            return True
+        for dx, dy in PIXEL_NEIGHBORS:
+            point = (px + dx, py + dy)
+            if point not in visited:
+                visited.add(point)
+                if on_line(track, *point):
+                    pending.append(point)
+
+    # Կարճ գծի ծայրը կարող է պատկանել երկարավուն, մեկուսացված հատվածի։
+    short_side, long_side = sorted((width, height))
+    return long_side >= 9 and long_side >= 2 * short_side
 
 
 def probe_sees_line(track, x, y):
-    """Տվիչի կենտրոնը և գոնե մեկ հարևան կետ պետք է մուգ լինեն։"""
-    return on_line(track, x, y) and any(
-        on_line(track, x + dx, y + dy) for dx, dy in PROBE_OFFSETS
-    )
+    if not on_line(track, x, y):
+        return False
+    if not any(on_line(track, x + dx, y + dy) for dx, dy in PROBE_OFFSETS):
+        return False
+    return has_line_shape(track, int(x), int(y))
 
 
 def read_sensors(car, track):
